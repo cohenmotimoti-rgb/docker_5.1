@@ -1,0 +1,53 @@
+# Quick patch: adds the extensions in exts/ (at /opt/kit-exts), the script
+# shortcuts in /isaac-sim, and rewrites
+# /isaac-sim/start-gui.sh on top of an existing image, so nothing is downloaded
+# or recompiled. Use it when there's no build cache (e.g. the image came from
+# another computer via docker load).
+#
+# Build (from ~/docker_5.1: the final "." sends exts/ as the build context):
+#   docker build -t isaac-sim-pegasus:5.1 \
+#     --build-arg BASE=isaac-sim-pegasus-loaded:5.1 -f Dockerfile.launcher-patch .
+#
+# Keep the launcher below in sync with the "launcher" step in Dockerfile.
+
+ARG BASE=isaac-sim-pegasus-original:5.1
+FROM ${BASE}
+
+USER root
+# Extra Kit extensions from NVIDIA's registry, copied from exts/ so they work
+# offline and on every computer: omni.kit.window.environment = Environments window
+# (sky/lighting presets). To add another one: enable it in Window > Extensions,
+# copy its folder from docker/isaac-sim/data/exts/v2/ into exts/, add --enable below.
+COPY --chown=1234:1234 exts/ /opt/kit-exts/
+
+# Shortcuts in /isaac-sim (the container's home and start folder) to the scripts in
+# the mounted ~/ov: `./python.sh fly_drone.py ...`, `./stop_drone.sh` and `./start_paris.bash`. They
+# dangle until ~/ov is mounted at /isaac-sim/ov (run.bash does that).
+RUN ln -sfn /isaac-sim/ov/fly_drone.py /isaac-sim/fly_drone.py \
+    && ln -sfn /isaac-sim/ov/stop_drone.sh /isaac-sim/stop_drone.sh \
+    && ln -sfn /isaac-sim/ov/start_paris.bash /isaac-sim/start_paris.bash \
+    && chown -h 1234:1234 /isaac-sim/fly_drone.py /isaac-sim/stop_drone.sh /isaac-sim/start_paris.bash
+
+# Cesium for Omniverse needs the Fabric Scene Delegate on plus the settings below.
+# Isaac Sim already turns on FSD, so Cesium never applies those settings itself,
+# and without them Isaac Sim crashed while loading the globe.
+RUN printf '%s\n' \
+        '#!/usr/bin/env bash' \
+        'exec /isaac-sim/runapp.sh \' \
+        '    --ext-folder /opt/PegasusSimulator/extensions \' \
+        '    --ext-folder /opt/cesium-exts \' \
+        '    --ext-folder /opt/kit-exts \' \
+        '    --enable pegasus.simulator \' \
+        '    --enable cesium.omniverse \' \
+        '    --enable omni.kit.window.environment \' \
+        '    --/app/useFabricSceneDelegate=true \' \
+        '    --/app/usdrt/scene_delegate/enableProxyCubes=false \' \
+        '    --/app/usdrt/scene_delegate/geometryStreaming/enabled=false \' \
+        '    --/omnihydra/parallelHydraSprimSync=false \' \
+        '    "$@"' \
+        > /isaac-sim/start-gui.sh \
+    && chmod +x /isaac-sim/start-gui.sh \
+    && chown 1234:1234 /isaac-sim/start-gui.sh
+
+USER 1234:1234
+WORKDIR /isaac-sim

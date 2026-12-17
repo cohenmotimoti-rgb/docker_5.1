@@ -1,0 +1,6 @@
+# keep the build context small: only the Dockerfiles and the extra
+# extensions in exts/ (copied into the image at /opt/kit-exts) are needed
+*
+!Dockerfile
+!Dockerfile.launcher-patch
+!exts
